@@ -287,13 +287,40 @@ switching noticeably snappier without hurting stability:
      which locks the UI toggle). To switch to **Maximum**, change `MemorySaverModeSavings` to `2`
      (or leave `1` for Balanced).
 
-4. **Optional — lower-latency `lzo-rle` zram compression:**
+4. **Lower-latency `lzo-rle` zram compression:**
    Omarchy's `95-omarchy-low-memory.conf` enables full-RAM `zstd` zram on ≤16 GiB systems.
    Switching compression to `lzo-rle` cuts swap CPU latency several-fold on the dual-core m3:
    ```sh
    sudo install -Dm644 conf/96-macbook91-zram.conf /etc/systemd/zram-generator.conf.d/96-macbook91-zram.conf
    ```
    *(Takes effect after reboot. Rollback: `sudo rm /etc/systemd/zram-generator.conf.d/96-macbook91-zram.conf`.)*
+
+5. **On-demand FaceTime HD camera (~0.8–1.5 W idle battery savings):**
+   `facetimehd` has no PCI runtime PM and disables ASPM on its PCIe link, keeping the Broadcom
+   1570 camera ISP in `D0` continuously even when closed. Blacklist auto-load at boot and toggle
+   it on demand when joining a call:
+   ```sh
+   sudo install -Dm644 conf/macbook91-facetimehd-ondemand.conf /etc/modprobe.d/macbook91-facetimehd-ondemand.conf
+   sudo install -Dm755 tools/macbook91-camera /usr/local/bin/macbook91-camera
+   macbook91-camera off     # unload right away
+   ```
+   Use `macbook91-camera on` before a video call and `macbook91-camera off` afterwards.
+   Compatible with Omarchy's `omarchy-system-sleep-facetimehd` hibernate guard (which leaves an
+   intentionally unloaded driver out across sleep).
+   *(Rollback: `sudo rm /etc/modprobe.d/macbook91-facetimehd-ondemand.conf /usr/local/bin/macbook91-camera`.)*
+
+6. **Trim unused background services & AT-SPI overhead (optional):**
+   If you don't use local printing, mDNS/Bonjour discovery, or screen readers:
+   ```sh
+   sudo systemctl disable --now cups.socket cups.service avahi-daemon.socket avahi-daemon.service
+   mkdir -p ~/.config/uwsm/env.d && printf 'export NO_AT_BRIDGE=1\n' > ~/.config/uwsm/env.d/20-macbook91-perf
+   ```
+   *(Moving `20-macbook91-perf` out of `~/.config/uwsm/env.d/` undoes `NO_AT_BRIDGE=1` on next login.)*
+
+7. **Avoid duplicate Electron apps on 8 GB RAM:**
+   Standalone Electron apps (like Slack desktop, ~550 MB RSS) run a full extra Chromium engine
+   alongside Chrome. Running Slack as an Omarchy Chrome Web App (`omarchy webapp install`) shares
+   Chrome's existing browser/GPU process and saves ~350–500 MB RAM.
 
 ---
 

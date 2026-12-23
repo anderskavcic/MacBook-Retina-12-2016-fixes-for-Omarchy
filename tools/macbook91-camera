@@ -1,0 +1,41 @@
+#!/bin/bash
+#
+# /usr/local/bin/macbook91-camera
+#
+# Toggle the Broadcom 1570 FaceTime HD camera driver (facetimehd) on demand to
+# save ~0.8-1.5 W of idle battery draw when not on a video call.
+
+set -euo pipefail
+
+pci_dev="/sys/bus/pci/devices/0000:03:00.0"
+
+status() {
+  if [[ -d /sys/module/facetimehd ]]; then
+    echo "facetimehd: loaded ($(ls /dev/video* 2>/dev/null | tr '\n' ' ' || echo 'no /dev/video*'))"
+  else
+    echo "facetimehd: unloaded (camera powered down)"
+  fi
+  if [[ -r $pci_dev/power_state ]]; then
+    echo "PCI 03:00.0: state=$(<"$pci_dev/power_state") control=$(<"$pci_dev/power/control")"
+  fi
+}
+
+case "${1:-status}" in
+  on)
+    sudo modprobe facetimehd
+    status
+    ;;
+  off)
+    if [[ -d /sys/module/facetimehd ]]; then
+      sudo modprobe -r facetimehd
+    fi
+    status
+    ;;
+  status)
+    status
+    ;;
+  *)
+    echo "Usage: macbook91-camera [on|off|status]" >&2
+    exit 1
+    ;;
+esac
