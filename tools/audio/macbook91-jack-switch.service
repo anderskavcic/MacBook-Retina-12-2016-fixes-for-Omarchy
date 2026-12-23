@@ -1,0 +1,13 @@
+[Unit]
+Description=MacBook9,1 CS4208 3.5mm headphone jack & Bluetooth audio switcher
+After=wireplumber.service pipewire-pulse.service
+Wants=wireplumber.service pipewire-pulse.service
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/macbook91-jack-switch
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target

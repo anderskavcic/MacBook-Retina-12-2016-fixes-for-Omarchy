@@ -42,7 +42,7 @@ This repository tracks minimal, upgrade-safe fixes specifically for **`MacBook9,
 | Bluetooth (`BCM2E7C`) | 📦 Works out of the box | Apple EFI pre-loads `BCM4350C0` build 1532; scanning, pairing & A2DP audio verified (even after S3/S4) |
 | **Keyboard backlight (sleep)** | ✅ **Fixed & verified** | [`conf/macbook91-kbd-backlight`](conf/macbook91-kbd-backlight) — verified on S3 suspend & S4 hibernate |
 | **Hibernation (S4 `disk`)** | ✅ **Fixed & verified** | [`conf/omarchy-brcmfmac.conf`](conf/omarchy-brcmfmac.conf) — full S4 cycle verified |
-| **Internal speakers (CS4208)** | ✅ **Fixed & verified** | `leifliddy/macbook12-audio-driver` DKMS + WirePlumber softvol — verified across S3 & S4 |
+| **Internal speakers (CS4208)** | ✅ **Fixed & verified** | `leifliddy/macbook12-audio-driver` DKMS + [`macbook91-jack-switch`](tools/audio/macbook91-jack-switch) (Speakers ↔ Headphones ↔ Bluetooth) + [`52-macbook91-audio-names.conf`](conf/52-macbook91-audio-names.conf) — verified across S3 & S4 |
 | **Performance tuning** | ⚡ **Documented & applied** | AC `performance` / battery `balanced`, Hyprland blur/animations off, Chrome GPU rasterization + H.264, optional `lzo-rle` zram |
 
 ---
@@ -203,17 +203,54 @@ What the installer does:
 - No `options snd_hda_intel power_save=0` override was needed on `MacBook9,1` (`power_save=10`
   works cleanly with this driver).
 
+### 3-Way Audio Switching (Internal Speakers ↔ Headphones ↔ Bluetooth) & Friendly Labels
+
+Because `51-macbook-cs4208-softvol.conf` pins the card to the 4-channel `analog-surround-40`
+profile (which has no `analog-output-headphones` port, while the kernel driver switches ALSA to
+2-channel stereo when headphones are plugged in), PipeWire won't automatically switch profiles on
+3.5mm plug/unplug or take over cleanly from a connected Bluetooth speaker.
+
+Installing [`tools/audio/macbook91-jack-switch`](tools/audio/macbook91-jack-switch) +
+[`tools/audio/macbook91-jack-switch.service`](tools/audio/macbook91-jack-switch.service) and
+[`conf/52-macbook91-audio-names.conf`](conf/52-macbook91-audio-names.conf) solves this purely in
+user-space (no `sudo` needed):
+
+- **Headphones plugged in:** switches to 2-channel `output:analog-stereo+input:analog-stereo`,
+  selects `Headphones`, and takes over from both Internal Speakers and Bluetooth.
+- **Headphones unplugged:** debounces `0.3s` (ignores half-inserted plug bounce), switches back to
+  4-channel `output:analog-surround-40+input:analog-stereo`, and clears
+  `default.configured.audio.sink` so WirePlumber automatically picks Bluetooth A2DP (`1010`) if
+  connected or Internal Speakers (`1009`) otherwise. Also re-syncs after S3/S4 wake.
+- **Friendly labels:** renames raw `CS4208 Analog` to **Internal Speakers**, **Headphones**, and
+  **Internal Microphone** in Omarchy's Audio panel.
+
+```sh
+install -Dm755 tools/audio/macbook91-jack-switch ~/.local/bin/macbook91-jack-switch
+install -Dm644 tools/audio/macbook91-jack-switch.service ~/.config/systemd/user/macbook91-jack-switch.service
+install -Dm644 conf/52-macbook91-audio-names.conf ~/.config/wireplumber/wireplumber.conf.d/52-macbook91-audio-names.conf
+systemctl --user daemon-reload
+systemctl --user restart wireplumber.service
+systemctl --user enable --now macbook91-jack-switch.service
+```
+
+> **Note on Bluetooth audio:** Opening Omarchy's top-bar Bluetooth panel starts active BlueZ
+> discovery scanning (`adapter.discovering = true`), which briefly pauses A2DP playback on the
+> shared single-radio `BCM4350C0` chip until the panel is closed. Use the **Audio** (speaker)
+> panel to switch outputs during playback.
+
 ### Verify
 
 ```sh
 modinfo snd_hda_codec_cs420x | grep filename   # .../updates/dkms/snd-hda-codec-cs420x.ko.zst
 dkms status | grep macbook12-audio-driver      # installed
 grep -A 8 '^Node 0x1d ' /proc/asound/card0/codec#0   # Pin-ctls: 0x40: OUT
+systemctl --user is-active macbook91-jack-switch.service   # active
 ```
 
 Then confirm interactively:
 - Play music or a video (not a static sine tone) — internal speakers play and volume keys work.
-- Plug/unplug headphones — audio switches automatically between speakers and headphones.
+- Plug/unplug 3.5mm headphones (both with and without a Bluetooth speaker connected) — audio
+  switches cleanly across Internal Speakers, Headphones, and Bluetooth.
 - `systemctl suspend` and wake — internal speakers still work.
 - `systemctl hibernate` and wake — internal speakers still work.
 
@@ -224,6 +261,11 @@ Then confirm interactively:
 ### Rollback
 
 ```sh
+systemctl --user disable --now macbook91-jack-switch.service
+rm -f ~/.local/bin/macbook91-jack-switch \
+      ~/.config/systemd/user/macbook91-jack-switch.service \
+      ~/.config/wireplumber/wireplumber.conf.d/52-macbook91-audio-names.conf
+systemctl --user daemon-reload && systemctl --user restart wireplumber.service
 cd /tmp/macbook12-audio-driver   # or re-clone leifliddy/macbook12-audio-driver
 sudo ./install.cirrus.driver.sh -u
 sudo reboot
