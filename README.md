@@ -39,10 +39,10 @@ This repository tracks minimal, upgrade-safe fixes specifically for **`MacBook9,
 | Wi-Fi (BCM4350) | 📦 Works out of the box | Omarchy sets `options brcmfmac feature_disable=0x82000` (WPA2; 2015 firmware lacks WPA3/SAE) |
 | FaceTime HD camera | 📦 Works out of the box | `facetimehd-dkms` + firmware + hibernate unload guard |
 | Suspend (S3 `deep`) | 📦 Works out of the box | Native S3 (`deep`) verified; no `mem_sleep_default=s2idle` needed |
+| Bluetooth (`BCM2E7C`) | 📦 Works out of the box | Apple EFI pre-loads `BCM4350C0` build 1532; scanning, pairing & A2DP audio verified (even after S3/S4) |
 | **Keyboard backlight (sleep)** | ✅ **Fixed & verified** | [`conf/macbook91-kbd-backlight`](conf/macbook91-kbd-backlight) — verified on S3 suspend & S4 hibernate |
 | **Hibernation (S4 `disk`)** | ✅ **Fixed & verified** | [`conf/omarchy-brcmfmac.conf`](conf/omarchy-brcmfmac.conf) — full S4 cycle verified |
 | **Internal speakers (CS4208)** | ✅ **Fixed & verified** | `leifliddy/macbook12-audio-driver` DKMS + WirePlumber softvol — verified across S3 & S4 |
-| **Bluetooth** | 🔍 **Pre-loaded by EFI** | Apple EFI loads `BCM4350C0` build 1532; `brcm/BCM.hcd` log is an optional patch check — test pairing before touching firmware |
 | **Performance tuning** | ⚡ **Documented & applied** | AC `performance` / battery `balanced`, Hyprland blur/animations off, Chrome GPU rasterization + H.264, optional `lzo-rle` zram |
 
 ---
@@ -299,12 +299,13 @@ switching noticeably snappier without hurting stability:
 
 ## 6. Bluetooth (`BCM2E7C` / `BCM4350C0`)
 
-- Boot logs show `Bluetooth: hci0: BCM: firmware Patch file not found, tried: 'brcm/BCM.hcd'` and
-  `failed to write update baudrate (-16)`, **but** Apple EFI already pre-loads the Broadcom
-  Bluetooth firmware (`BCM4350C0 UART 37.4 MHz Gamay USI UHE`, `build 1532`) before Linux boots,
-  and `bluetoothctl show` reports the controller powered, pairable, and ready with A2DP/HFP/BLE.
-- Test pairing/connecting a device before installing any third-party `.hcd` firmware patch, which
-  is unnecessary if EFI-loaded Bluetooth already works cleanly across suspend and hibernate.
+- **Works out of the box** — scanning, pairing, and A2DP audio playback (verified with a Sonos
+  Roam speaker, including after S3 suspend and S4 hibernate) work with no driver or firmware
+  changes.
+- Boot logs print `Bluetooth: hci0: BCM: firmware Patch file not found, tried: 'brcm/BCM.hcd'`
+  and `failed to write update baudrate (-16)`, **which are benign**: Apple EFI already pre-loads
+  the Broadcom firmware (`BCM4350C0 UART 37.4 MHz Gamay USI UHE`, `build 1532`) before Linux
+  boots. Do not install third-party `.hcd` blobs unless you hit an actual failure.
 
 ---
 
