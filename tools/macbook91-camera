@@ -22,12 +22,20 @@ status() {
 
 case "${1:-status}" in
   on)
+    if [[ -w $pci_dev/power/control ]]; then
+      echo on >"$pci_dev/power/control"
+    elif [[ -e $pci_dev/power/control ]]; then
+      echo on | sudo tee "$pci_dev/power/control" >/dev/null
+    fi
     sudo modprobe facetimehd
     status
     ;;
   off)
     if [[ -d /sys/module/facetimehd ]]; then
       sudo modprobe -r facetimehd
+    fi
+    if [[ -e $pci_dev/power/control ]]; then
+      echo auto | sudo tee "$pci_dev/power/control" >/dev/null
     fi
     status
     ;;

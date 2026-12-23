@@ -1,0 +1,34 @@
+#!/bin/bash
+#
+# /usr/local/bin/macbook91-wifi-powersave
+#
+# MacBook9,1: Enable Broadcom BCM4350 (brcmfmac) Wi-Fi power save on battery
+# and disable it on AC power. Omarchy's built-in omarchy-network-wifi-powersave
+# only allowlists Intel and Qualcomm radios; BCM4350 on MacBook9,1 was verified
+# at ~7.2 ms avg ping with 0% packet loss when power_save is on.
+
+set -euo pipefail
+
+if [[ ${1:-} == "--delay" ]]; then
+  sleep 1
+fi
+
+target="on"
+for ps in /sys/class/power_supply/*; do
+  [[ -r $ps/type ]] || continue
+  type=$(<"$ps/type")
+  if [[ $type == "Mains" || $type == USB* ]]; then
+    if [[ -r $ps/online && $(<"$ps/online") == "1" ]]; then
+      target="off"
+      break
+    fi
+  fi
+done
+
+for wireless in /sys/class/net/*/wireless; do
+  [[ -d $wireless ]] || continue
+  iface=$(basename "$(dirname "$wireless")")
+  driver=$(basename "$(readlink -f "/sys/class/net/$iface/device/driver" 2>/dev/null || true)")
+  [[ $driver == "brcmfmac" ]] || continue
+  /usr/bin/iw dev "$iface" set power_save "$target" 2>/dev/null || true
+done

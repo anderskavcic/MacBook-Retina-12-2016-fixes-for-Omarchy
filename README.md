@@ -248,79 +248,105 @@ sudo reboot
 
 ---
 
-## 5. Performance Tuning (Core m3-6Y30 + HD 515 on 2304×1440)
+## 5. Performance & Battery Tuning (Core m3-6Y30 + HD 515 on 2304×1440)
 
-The `MacBook9,1` is a fanless 4.5W dual-core Skylake-Y (`Core m3-6Y30`, 24-EU `HD Graphics 515`,
-8 GB RAM) driving a 2304×1440 Retina panel. Four targeted tweaks make Chrome and desktop
-switching noticeably snappier without hurting stability:
+The `MacBook9,1` is a thin, fanless dual-core laptop (`Core m3-6Y30`, Intel `HD Graphics 515`,
+8 GB RAM) driving a sharp 2304×1440 Retina screen. These simple tweaks make everyday browsing
+and window switching noticeably snappier while extending battery life.
 
-1. **Power profiles per power source (native Omarchy):**
-   Ensure the CPU isn't stuck on `power-saver` (`EPP=power` holds clocks near ~700 MHz even at
-   35°C; `thermald` is already active to manage heat safely):
+### Quick setup (one script for system tweaks)
+
+Run [`tools/apply-optimizations.sh`](tools/apply-optimizations.sh) to apply items 4–7 below in
+one go (safe, reversible, and leaves Tailscale and 1Password untouched):
+
+```sh
+./tools/apply-optimizations.sh
+```
+
+### What each tweak does (in plain English)
+
+1. **Smarter CPU power profiles (native Omarchy):**
+   Uses full speed when plugged in and a snappy balanced mode on battery, instead of getting
+   stuck in `power-saver` (~700 MHz). Omarchy's `thermald` keeps temperatures safe automatically:
    ```sh
    omarchy powerprofiles set ac performance
    omarchy powerprofiles set battery balanced
    omarchy powerprofiles set autodetect
    ```
 
-2. **Disable Hyprland blur, shadows, and animations (native Omarchy):**
-   Avoids multi-pass blur across 3.3M Retina pixels on the 24-EU HD 515 GPU:
+2. **Turn off Hyprland blur, shadows, and animations (native Omarchy):**
+   Blurring 3.3 million Retina pixels on every redraw is heavy work for the small HD 515 GPU.
+   Turning off decorative effects makes window switching instant:
    ```sh
    omarchy toggle animations off
    ```
-   *(Rollback anytime: `omarchy toggle animations on`.)*
+   *(Turn back on anytime with `omarchy toggle animations on`.)*
 
-3. **Chrome GPU rasterization + Skylake H.264 video + Memory Saver:**
-   Omarchy already runs Chrome on native Wayland with `intel-media-driver` VA-API. Add GPU
-   rasterization and zero-copy to `~/.config/chrome-flags.conf` (restart Chrome completely to
-   apply):
+3. **Faster Chrome scrolling & smoother YouTube on Skylake:**
+   Omarchy already runs Chrome natively on Wayland with Intel video acceleration. Adding three
+   lines to `~/.config/chrome-flags.conf` (then restarting Chrome) lets the GPU draw page tiles
+   faster:
    ```
    --enable-gpu-rasterization
    --enable-zero-copy
    --ignore-gpu-blocklist
    ```
-   - **YouTube / web video (important on Skylake):** Intel HD 515 (`Gen9`) hardware-decodes
-     **H.264**, not AV1 (and VP9 is CPU-heavy). Install the **enhanced-h264ify** Chrome extension
-     and block **AV1** + **VP9** (and optionally 60fps) so YouTube stays on hardware H.264.
-   - **Chrome Memory Saver:** Omarchy 4.6.2 already enables Memory Saver (`Balanced`) via
+   - **YouTube / web video:** This 2016 Intel GPU decodes **H.264** video in hardware, not modern
+     AV1/VP9 (which forces the small CPU to do all the work). Install the **enhanced-h264ify**
+     Chrome extension and block **AV1** and **VP9** (and optionally 60fps) for cool, smooth video.
+   - **Memory Saver:** Omarchy 4.6.2 already enables Chrome Memory Saver (`Balanced`) via
      `/etc/opt/chrome/policies/managed/omarchy-low-memory.json` (`MemorySaverModeSavings: 1`,
-     which locks the UI toggle). To switch to **Maximum**, change `MemorySaverModeSavings` to `2`
-     (or leave `1` for Balanced).
+     which greys out the UI toggle). Change `1` to `2` if you want even more aggressive tab
+     sleeping.
 
-4. **Lower-latency `lzo-rle` zram compression:**
-   Omarchy's `95-omarchy-low-memory.conf` enables full-RAM `zstd` zram on ≤16 GiB systems.
-   Switching compression to `lzo-rle` cuts swap CPU latency several-fold on the dual-core m3:
-   ```sh
-   sudo install -Dm644 conf/96-macbook91-zram.conf /etc/systemd/zram-generator.conf.d/96-macbook91-zram.conf
-   ```
-   *(Takes effect after reboot. Rollback: `sudo rm /etc/systemd/zram-generator.conf.d/96-macbook91-zram.conf`.)*
+4. **Faster compressed RAM swap (`lzo-rle` zram):**
+   When 8 GB of RAM fills up, Linux compresses inactive app memory in RAM ("zram") instead of
+   writing to the SSD. Omarchy's low-memory default uses `zstd` compression, which is thorough
+   but CPU-heavy on a dual-core m3. [`conf/96-macbook91-zram.conf`](conf/96-macbook91-zram.conf)
+   switches compression to **`lzo-rle`**, which is several times faster when switching back to
+   sleeping tabs *(takes effect on next reboot)*.
 
-5. **On-demand FaceTime HD camera (~0.8–1.5 W idle battery savings):**
-   `facetimehd` has no PCI runtime PM and disables ASPM on its PCIe link, keeping the Broadcom
-   1570 camera ISP in `D0` continuously even when closed. Blacklist auto-load at boot and toggle
-   it on demand when joining a call:
-   ```sh
-   sudo install -Dm644 conf/macbook91-facetimehd-ondemand.conf /etc/modprobe.d/macbook91-facetimehd-ondemand.conf
-   sudo install -Dm755 tools/macbook91-camera /usr/local/bin/macbook91-camera
-   macbook91-camera off     # unload right away
-   ```
-   Use `macbook91-camera on` before a video call and `macbook91-camera off` afterwards.
-   Compatible with Omarchy's `omarchy-system-sleep-facetimehd` hibernate guard (which leaves an
-   intentionally unloaded driver out across sleep).
-   *(Rollback: `sudo rm /etc/modprobe.d/macbook91-facetimehd-ondemand.conf /usr/local/bin/macbook91-camera`.)*
+5. **On-demand FaceTime HD camera + PCI low-power sleep (~0.8–1.5 W battery saved):**
+   Normally the webcam driver (`facetimehd`) stays loaded and keeps the camera chip fully awake
+   (`D0` power state) 100% of the time — even when no app is using the camera.
+   - [`conf/macbook91-facetimehd-ondemand.conf`](conf/macbook91-facetimehd-ondemand.conf) stops
+     the camera driver from auto-loading at boot.
+   - [`conf/99-zz-macbook91-camera-pm.rules`](conf/99-zz-macbook91-camera-pm.rules) tells Linux
+     to put the idle camera chip into **`D3` low-power sleep** (`power/control=auto`) whenever
+     the driver is unloaded.
+   - [`tools/macbook91-camera`](tools/macbook91-camera) lets you turn the camera on before a
+     call and back off afterwards:
+     ```sh
+     macbook91-camera on       # load camera before a video call
+     macbook91-camera off      # unload and put camera back to sleep
+     macbook91-camera status   # check whether loaded and its power state
+     ```
+   Compatible with Omarchy's `omarchy-system-sleep-facetimehd` hibernate guard (an intentionally
+   unloaded camera stays off across sleep).
 
-6. **Trim unused background services & AT-SPI overhead (optional):**
-   If you don't use local printing, mDNS/Bonjour discovery, or screen readers:
-   ```sh
-   sudo systemctl disable --now cups.socket cups.service avahi-daemon.socket avahi-daemon.service
-   mkdir -p ~/.config/uwsm/env.d && printf 'export NO_AT_BRIDGE=1\n' > ~/.config/uwsm/env.d/20-macbook91-perf
-   ```
-   *(Moving `20-macbook91-perf` out of `~/.config/uwsm/env.d/` undoes `NO_AT_BRIDGE=1` on next login.)*
+6. **Automatic Wi-Fi power saving on battery (~0.3–0.6 W battery saved):**
+   By default, Omarchy leaves Wi-Fi power saving off on Broadcom chips because it only allowlists
+   Intel and Qualcomm radios. On `MacBook9,1` (`BCM4350`), testing with
+   [`tools/test-wifi-powersave.sh`](tools/test-wifi-powersave.sh) showed **no lag or packet
+   loss** (`~7.2 ms` avg ping, `0%` loss with `power_save on`).
+   - [`tools/macbook91-wifi-powersave`](tools/macbook91-wifi-powersave) checks whether the
+     charger is plugged in and sets Wi-Fi `power_save on` on battery and `power_save off` on AC.
+   - [`conf/99-zz-macbook91-wifi-powersave.rules`](conf/99-zz-macbook91-wifi-powersave.rules)
+     runs it whenever you plug or unplug the charger.
+   - [`conf/99-zz-macbook91-wifi-powersave-nm`](conf/99-zz-macbook91-wifi-powersave-nm) runs it
+     when Wi-Fi connects (boot, reconnect, or wake from suspend/hibernate).
 
-7. **Avoid duplicate Electron apps on 8 GB RAM:**
-   Standalone Electron apps (like Slack desktop, ~550 MB RSS) run a full extra Chromium engine
-   alongside Chrome. Running Slack as an Omarchy Chrome Web App (`omarchy webapp install`) shares
-   Chrome's existing browser/GPU process and saves ~350–500 MB RAM.
+7. **Disable unused background services (printing, local network discovery, accessibility):**
+   If you don't use local printers (`cups`), `.local` Bonjour discovery (`avahi-daemon` — not
+   needed for Omarchy's LocalSend or Tailscale), or screen readers (`NO_AT_BRIDGE=1`), turning
+   them off trims idle RAM, boot time, and background wakeups.
+   *(Undo anytime: `sudo systemctl enable --now cups.socket avahi-daemon.socket`, and remove
+   `~/.config/uwsm/env.d/20-macbook91-perf`.)*
+
+8. **Tip — avoid duplicate Electron apps on 8 GB RAM:**
+   Standalone Electron apps (like the Slack desktop app, ~550 MB RAM) bundle their own separate
+   copy of Chrome. Running Slack as an Omarchy Chrome Web App (`omarchy webapp install`) opens it
+   in its own clean app window while sharing Chrome's existing engine — saving ~350–500 MB RAM.
 
 ---
 
