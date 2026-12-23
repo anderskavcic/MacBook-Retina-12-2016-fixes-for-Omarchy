@@ -1,4 +1,4 @@
-# Fixes for MacBook 12" (MacBook9,1) on Omarchy 4
+# Fixes for MacBook 12" 2016 (MacBook9,1 / A1534) on Omarchy 4.6.2
 
 Hardware fixes, configuration drop-ins, and investigation notes for getting the
 **12-inch Retina MacBook (Early 2016, `MacBook9,1`)** working cleanly on **Omarchy 4.6.2+**:
