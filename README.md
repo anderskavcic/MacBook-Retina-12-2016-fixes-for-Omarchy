@@ -38,8 +38,9 @@ This repository tracks minimal, upgrade-safe fixes specifically for **`MacBook9,
 | NVMe suspend (`01:00.0`) | ✅ Handled by Omarchy | `omarchy-nvme-suspend-fix.service` sets `d3cold_allowed=0` |
 | Wi-Fi (BCM4350) | ✅ Works out of the box | Omarchy sets `options brcmfmac feature_disable=0x82000` (WPA2; 2015 firmware lacks WPA3/SAE) |
 | FaceTime HD camera | ✅ Works out of the box | `facetimehd-dkms` + firmware + hibernate unload guard |
-| **Keyboard backlight (sleep)** | 🔧 **Fixed here** | [`conf/macbook91-kbd-backlight`](conf/macbook91-kbd-backlight) |
-| **Suspend & Hibernation** | ⏳ In progress | Missing `brcmfmac` hibernate unload guard (`MacBookPro12,1`-gated upstream) & `ARPT` S4 wake check |
+| **Keyboard backlight (sleep)** | ✅ **Fixed & verified** | [`conf/macbook91-kbd-backlight`](conf/macbook91-kbd-backlight) — verified on S3 suspend & S4 hibernate |
+| **Suspend (S3 `deep`)** | ✅ **Works out of the box** | Native S3 (`deep`) verified; no `mem_sleep_default=s2idle` needed |
+| **Hibernation (S4 `disk`)** | ✅ **Fixed & verified** | [`conf/omarchy-brcmfmac.conf`](conf/omarchy-brcmfmac.conf) — full S4 cycle verified |
 | **Internal speakers (CS4208)** | ⏳ Planned | Digital speaker pin `0x1d`, SSID `106b:6500`, needs CS4208 driver + `power_save=0` |
 | **Bluetooth** | ⏳ Planned | Missing `brcm/BCM.hcd` firmware patch (`failed to write update baudrate (-16)`) |
 
@@ -98,17 +99,73 @@ sudo install -m 0755 /usr/share/omarchy/default/systemd/system-sleep/keyboard-ba
 
 ---
 
-## Open / Planned Fixes
+## 2. Hibernation (Broadcom Wi-Fi Guard)
 
-### 2. Suspend & Hibernation (Next)
-- Omarchy 4.6.2 already configures `/swap/swapfile` (`noauto`, activated via
-  `omarchy-hibernate-swap.service`), `resume=`/`resume_offset=` in Limine, `HOOKS+=(resume)`, and
-  the `facetimehd` hibernate guard.
-- **Missing on `MacBook9,1`:** Omarchy's `omarchy-brcmfmac-hibernate.conf` drop-in (which unloads
-  `brcmfmac` before hibernation to prevent post-LUKS-unlock resume hangs) is gated to
-  `MacBookPro12,1` upstream and not installed here.
-- `ARPT` (`pci:0000:02:00.0`) is armed as an S4 wake source in `/proc/acpi/wakeup` and needs to be
-  verified during S4 testing.
+### Status & Root Cause
+
+- Native **S3 (`deep`) suspend** works out of the box on `MacBook9,1` (unlike `MacBook8,1`, no
+  `mem_sleep_default=s2idle` parameter is needed).
+- Omarchy 4.6.2 already configures the hibernation plumbing: `/swap/swapfile` (`noauto,pri=0` via
+  `omarchy-hibernate-swap.service`), `resume=` / `resume_offset=` in Limine, `HOOKS+=(resume)` in
+  initramfs, and the `facetimehd` unload/reload drop-in (`omarchy-facetimehd.conf`).
+- **What was missing on `MacBook9,1`:** Omarchy ships `/usr/bin/omarchy-system-sleep-brcmfmac`
+  and `omarchy-brcmfmac-hibernate.conf` to unload `brcmfmac` + `brcmfmac_wcc` before hibernation
+  (restoring a hibernate image with `brcmfmac` loaded can hang after LUKS unlock), but upstream
+  `fix-brcmfmac-hibernate.sh` currently gates installation to `MacBookPro12,1`.
+
+### The Fix
+
+Install [`conf/omarchy-brcmfmac.conf`](conf/omarchy-brcmfmac.conf) into the three hibernating
+systemd units and reload systemd:
+
+```sh
+for unit in systemd-hibernate systemd-hybrid-sleep systemd-suspend-then-hibernate; do
+  sudo install -Dm644 conf/omarchy-brcmfmac.conf \
+    "/etc/systemd/system/$unit.service.d/omarchy-brcmfmac.conf"
+done
+sudo systemctl daemon-reload
+```
+
+- Keeps Omarchy's exact `omarchy-brcmfmac.conf` filename so if a future Omarchy update extends
+  `fix-brcmfmac-hibernate.sh` to `MacBook9,1`, it overwrites this file instead of running
+  `omarchy-system-sleep-brcmfmac pre` twice (which would clear its state file and skip reload).
+- No `ARPT` wakeup override was required on `MacBook9,1` (S4 stays powered off cleanly).
+
+### Verify
+
+```sh
+# Confirm swapfile offset matches /etc/limine-entry-tool.d/resume.conf
+sudo btrfs inspect-internal map-swapfile -r /swap/swapfile
+grep resume_offset /etc/limine-entry-tool.d/resume.conf
+
+# Confirm drop-ins are in place
+ls -l /etc/systemd/system/systemd-{hibernate,hybrid-sleep,suspend-then-hibernate}.service.d/omarchy-brcmfmac.conf
+
+# Test Wi-Fi unload/reload before hibernating
+sudo /usr/bin/omarchy-system-sleep-brcmfmac pre && sudo /usr/bin/omarchy-system-sleep-brcmfmac post
+
+# Full S4 test (save open work first)
+systemctl hibernate
+```
+
+After waking from S4 and unlocking LUKS, confirm a clean resume in the journal:
+
+```sh
+journalctl -b -u systemd-hibernate -u omarchy-hibernate-swap --no-pager
+```
+
+### Rollback
+
+```sh
+for unit in systemd-hibernate systemd-hybrid-sleep systemd-suspend-then-hibernate; do
+  sudo rm -f "/etc/systemd/system/$unit.service.d/omarchy-brcmfmac.conf"
+done
+sudo systemctl daemon-reload
+```
+
+---
+
+## Open / Planned Fixes
 
 ### 3. Internal Speakers (CS4208 `106b:6500`)
 - Mainline `snd_hda_codec_cs420x` has no quirk for `106b:6500`, so pin `0x1d` (digital speakers)
