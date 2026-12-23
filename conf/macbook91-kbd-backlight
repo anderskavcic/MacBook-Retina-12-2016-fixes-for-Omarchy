@@ -17,10 +17,15 @@
 # can record the pre-sleep brightness.
 #
 # Save + zero on the way down, restore on the way up, reusing Omarchy's own
-# omarchy-brightness-keyboard helper. Writes a brightness value only and does
-# NOT unbind or unload applespi (which would break wake-on-built-in-keyboard).
+# omarchy-brightness-keyboard helper with a private root-only runtime directory
+# under /run (so the helper does not place its flock lockfile in shared /tmp).
+# Writes a brightness value only and does NOT unbind or unload applespi (which
+# would break wake-on-built-in-keyboard).
 
-case "$1" in
-  pre)  /usr/bin/omarchy-brightness-keyboard --no-osd off ;;
-  post) /usr/bin/omarchy-brightness-keyboard --no-osd restore ;;
+state_dir=/run/omarchy-sleep-kbd-backlight
+install -d -m 0700 -o root -g root "$state_dir" || exit 0
+
+case "${1:-}" in
+  pre)  XDG_RUNTIME_DIR="$state_dir" /usr/bin/omarchy-brightness-keyboard --no-osd off ;;
+  post) XDG_RUNTIME_DIR="$state_dir" /usr/bin/omarchy-brightness-keyboard --no-osd restore ;;
 esac
