@@ -37,7 +37,7 @@ This repository tracks minimal, upgrade-safe fixes specifically for **`MacBook9,
 | Built-in keyboard & touchpad | 📦 Works out of the box | In-tree `applespi` + `intel_lpss_pci` in initramfs |
 | NVMe suspend (`01:00.0`) | 📦 Handled by Omarchy | `omarchy-nvme-suspend-fix.service` sets `d3cold_allowed=0` |
 | Wi-Fi (BCM4350) | 📦 Works out of the box | Omarchy sets `options brcmfmac feature_disable=0x82000` (WPA2; 2015 firmware lacks WPA3/SAE) |
-| FaceTime HD camera | 📦 Works out of the box | `facetimehd-dkms` + firmware + hibernate unload guard |
+| FaceTime HD camera | 📦 Works out of the box | `facetimehd-dkms` + firmware + hibernate unload guard; optional on-demand top-bar toggle via [`omarchy-facetimehd-toggle`](https://github.com/anderskavcic/omarchy-facetimehd-toggle) |
 | Suspend (S3 `deep`) | 📦 Works out of the box | Native S3 (`deep`) verified; no `mem_sleep_default=s2idle` needed |
 | Bluetooth (`BCM2E7C`) | 📦 Works out of the box | Apple EFI pre-loads `BCM4350C0` build 1532; scanning, pairing & A2DP audio verified (even after S3/S4) |
 | **Keyboard backlight (sleep)** | ✅ **Fixed & verified** | [`conf/macbook91-kbd-backlight`](conf/macbook91-kbd-backlight) — verified on S3 suspend & S4 hibernate |
@@ -321,6 +321,11 @@ one go (safe, reversible, and leaves Tailscale and 1Password untouched):
      macbook91-camera off      # unload and put camera back to sleep
      macbook91-camera status   # check whether loaded and its power state
      ```
+   - **Optional top-bar toggle plugin:** [`omarchy-facetimehd-toggle`](https://github.com/anderskavcic/omarchy-facetimehd-toggle)
+     adds a one-click, passwordless Omarchy top-bar toggle widget directly to the right of the
+     Clock (`centerEnd`) with a dimmed slashed camera icon when off and a lit camera icon when on.
+     It auto-detects PCI `14e4:1570`, so the same standalone repo works on `MacBook9,1`,
+     `MacBook8,1`, and other Intel MacBooks on Omarchy.
    Compatible with Omarchy's `omarchy-system-sleep-facetimehd` hibernate guard (an intentionally
    unloaded camera stays off across sleep).
 
