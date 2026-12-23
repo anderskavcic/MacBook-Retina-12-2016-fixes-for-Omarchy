@@ -34,16 +34,16 @@ This repository tracks minimal, upgrade-safe fixes specifically for **`MacBook9,
 
 | Subsystem | Status | Notes |
 |---|---|---|
-| Built-in keyboard & touchpad | ✅ Works out of the box | In-tree `applespi` + `intel_lpss_pci` in initramfs |
-| NVMe suspend (`01:00.0`) | ✅ Handled by Omarchy | `omarchy-nvme-suspend-fix.service` sets `d3cold_allowed=0` |
-| Wi-Fi (BCM4350) | ✅ Works out of the box | Omarchy sets `options brcmfmac feature_disable=0x82000` (WPA2; 2015 firmware lacks WPA3/SAE) |
-| FaceTime HD camera | ✅ Works out of the box | `facetimehd-dkms` + firmware + hibernate unload guard |
+| Built-in keyboard & touchpad | 📦 Works out of the box | In-tree `applespi` + `intel_lpss_pci` in initramfs |
+| NVMe suspend (`01:00.0`) | 📦 Handled by Omarchy | `omarchy-nvme-suspend-fix.service` sets `d3cold_allowed=0` |
+| Wi-Fi (BCM4350) | 📦 Works out of the box | Omarchy sets `options brcmfmac feature_disable=0x82000` (WPA2; 2015 firmware lacks WPA3/SAE) |
+| FaceTime HD camera | 📦 Works out of the box | `facetimehd-dkms` + firmware + hibernate unload guard |
+| Suspend (S3 `deep`) | 📦 Works out of the box | Native S3 (`deep`) verified; no `mem_sleep_default=s2idle` needed |
 | **Keyboard backlight (sleep)** | ✅ **Fixed & verified** | [`conf/macbook91-kbd-backlight`](conf/macbook91-kbd-backlight) — verified on S3 suspend & S4 hibernate |
-| **Suspend (S3 `deep`)** | ✅ **Works out of the box** | Native S3 (`deep`) verified; no `mem_sleep_default=s2idle` needed |
 | **Hibernation (S4 `disk`)** | ✅ **Fixed & verified** | [`conf/omarchy-brcmfmac.conf`](conf/omarchy-brcmfmac.conf) — full S4 cycle verified |
 | **Internal speakers (CS4208)** | ✅ **Fixed & verified** | `leifliddy/macbook12-audio-driver` DKMS + WirePlumber softvol — verified across S3 & S4 |
 | **Bluetooth** | 🔍 **Pre-loaded by EFI** | Apple EFI loads `BCM4350C0` build 1532; `brcm/BCM.hcd` log is an optional patch check — test pairing before touching firmware |
-| **Performance tuning** | ✅ **Documented & applied** | AC `performance` / battery `balanced`, Hyprland blur/animations off, Chrome GPU rasterization + H.264, optional `lzo-rle` zram |
+| **Performance tuning** | ⚡ **Documented & applied** | AC `performance` / battery `balanced`, Hyprland blur/animations off, Chrome GPU rasterization + H.264, optional `lzo-rle` zram |
 
 ---
 
