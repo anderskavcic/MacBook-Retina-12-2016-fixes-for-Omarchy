@@ -230,17 +230,28 @@ sudo reboot
 
 ---
 
+## 4. Optional Cleanup
+
+- **Remove unused `macbook12-spi-driver-dkms`:** Omarchy's installer adds this package, but the
+  in-tree `applespi` driver is what actually loads on `MacBook9,1`, leaving the DKMS package
+  unbuilt (`added`) and noisy on kernel updates:
+  ```sh
+  sudo pacman -R macbook12-spi-driver-dkms
+  ```
+- **Silence escape warning in `omarchy-nvme-suspend-fix.service`:** Omarchy's unit escapes the
+  colons (`0000\:01\:00.0`), which triggers a systemd warning on every daemon reload:
+  ```sh
+  sudo sed -i 's/0000\\:01\\:00\.0/0000:01:00.0/' /etc/systemd/system/omarchy-nvme-suspend-fix.service
+  sudo systemctl daemon-reload
+  ```
+
+---
+
 ## Open / Planned Fixes
 
-### 4. Bluetooth (`brcm/BCM.hcd`)
+### 5. Bluetooth (`brcm/BCM.hcd`)
 - Boot logs report `Bluetooth: hci0: BCM: failed to write update baudrate (-16)` and missing
   `brcm/BCM.hcd` firmware patch.
-
-### 5. Minor Cleanup
-- `macbook12-spi-driver-dkms` is installed (`dkms status`: `added`) and unused because in-tree
-  `applespi` is active.
-- `/etc/systemd/system/omarchy-nvme-suspend-fix.service` logs an escape-sequence warning for
-  `0000\:01\:00.0` on daemon reloads.
 
 ---
 
