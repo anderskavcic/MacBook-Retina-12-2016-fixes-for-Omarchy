@@ -42,7 +42,8 @@ This repository tracks minimal, upgrade-safe fixes specifically for **`MacBook9,
 | **Suspend (S3 `deep`)** | ✅ **Works out of the box** | Native S3 (`deep`) verified; no `mem_sleep_default=s2idle` needed |
 | **Hibernation (S4 `disk`)** | ✅ **Fixed & verified** | [`conf/omarchy-brcmfmac.conf`](conf/omarchy-brcmfmac.conf) — full S4 cycle verified |
 | **Internal speakers (CS4208)** | ✅ **Fixed & verified** | `leifliddy/macbook12-audio-driver` DKMS + WirePlumber softvol — verified across S3 & S4 |
-| **Bluetooth** | ⏳ Planned | Missing `brcm/BCM.hcd` firmware patch (`failed to write update baudrate (-16)`) |
+| **Bluetooth** | 🔍 **Pre-loaded by EFI** | Apple EFI loads `BCM4350C0` build 1532; `brcm/BCM.hcd` log is an optional patch check — test pairing before touching firmware |
+| **Performance tuning** | ✅ **Documented & applied** | AC `performance` / battery `balanced`, Hyprland blur/animations off, Chrome GPU rasterization + H.264, optional `lzo-rle` zram |
 
 ---
 
@@ -247,11 +248,61 @@ sudo reboot
 
 ---
 
-## Open / Planned Fixes
+## 5. Performance Tuning (Core m3-6Y30 + HD 515 on 2304×1440)
 
-### 5. Bluetooth (`brcm/BCM.hcd`)
-- Boot logs report `Bluetooth: hci0: BCM: failed to write update baudrate (-16)` and missing
-  `brcm/BCM.hcd` firmware patch.
+The `MacBook9,1` is a fanless 4.5W dual-core Skylake-Y (`Core m3-6Y30`, 24-EU `HD Graphics 515`,
+8 GB RAM) driving a 2304×1440 Retina panel. Four targeted tweaks make Chrome and desktop
+switching noticeably snappier without hurting stability:
+
+1. **Power profiles per power source (native Omarchy):**
+   Ensure the CPU isn't stuck on `power-saver` (`EPP=power` holds clocks near ~700 MHz even at
+   35°C; `thermald` is already active to manage heat safely):
+   ```sh
+   omarchy powerprofiles set ac performance
+   omarchy powerprofiles set battery balanced
+   omarchy powerprofiles set autodetect
+   ```
+
+2. **Disable Hyprland blur, shadows, and animations (native Omarchy):**
+   Avoids multi-pass blur across 3.3M Retina pixels on the 24-EU HD 515 GPU:
+   ```sh
+   omarchy toggle animations off
+   ```
+   *(Rollback anytime: `omarchy toggle animations on`.)*
+
+3. **Chrome GPU rasterization + Skylake H.264 video + Memory Saver:**
+   Omarchy already runs Chrome on native Wayland with `intel-media-driver` VA-API. Add GPU
+   rasterization and zero-copy to `~/.config/chrome-flags.conf` (restart Chrome completely to
+   apply):
+   ```
+   --enable-gpu-rasterization
+   --enable-zero-copy
+   --ignore-gpu-blocklist
+   ```
+   - **YouTube / web video (important on Skylake):** Intel HD 515 (`Gen9`) hardware-decodes
+     **H.264**, not AV1 (and VP9 is CPU-heavy). Install the **enhanced-h264ify** Chrome extension
+     and block **AV1** + **VP9** (and optionally 60fps) so YouTube stays on hardware H.264.
+   - **Chrome Memory Saver:** In `chrome://settings/performance`, enable **Memory Saver → Maximum**
+     so background tabs free RAM quickly on 8 GB.
+
+4. **Optional — lower-latency `lzo-rle` zram compression:**
+   Omarchy's `95-omarchy-low-memory.conf` enables full-RAM `zstd` zram on ≤16 GiB systems.
+   Switching compression to `lzo-rle` cuts swap CPU latency several-fold on the dual-core m3:
+   ```sh
+   sudo install -Dm644 conf/96-macbook91-zram.conf /etc/systemd/zram-generator.conf.d/96-macbook91-zram.conf
+   ```
+   *(Takes effect after reboot. Rollback: `sudo rm /etc/systemd/zram-generator.conf.d/96-macbook91-zram.conf`.)*
+
+---
+
+## 6. Bluetooth (`BCM2E7C` / `BCM4350C0`)
+
+- Boot logs show `Bluetooth: hci0: BCM: firmware Patch file not found, tried: 'brcm/BCM.hcd'` and
+  `failed to write update baudrate (-16)`, **but** Apple EFI already pre-loads the Broadcom
+  Bluetooth firmware (`BCM4350C0 UART 37.4 MHz Gamay USI UHE`, `build 1532`) before Linux boots,
+  and `bluetoothctl show` reports the controller powered, pairable, and ready with A2DP/HFP/BLE.
+- Test pairing/connecting a device before installing any third-party `.hcd` firmware patch, which
+  is unnecessary if EFI-loaded Bluetooth already works cleanly across suspend and hibernate.
 
 ---
 
