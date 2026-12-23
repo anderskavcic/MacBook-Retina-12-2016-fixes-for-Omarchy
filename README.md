@@ -282,8 +282,10 @@ switching noticeably snappier without hurting stability:
    - **YouTube / web video (important on Skylake):** Intel HD 515 (`Gen9`) hardware-decodes
      **H.264**, not AV1 (and VP9 is CPU-heavy). Install the **enhanced-h264ify** Chrome extension
      and block **AV1** + **VP9** (and optionally 60fps) so YouTube stays on hardware H.264.
-   - **Chrome Memory Saver:** In `chrome://settings/performance`, enable **Memory Saver → Maximum**
-     so background tabs free RAM quickly on 8 GB.
+   - **Chrome Memory Saver:** Omarchy 4.6.2 already enables Memory Saver (`Balanced`) via
+     `/etc/opt/chrome/policies/managed/omarchy-low-memory.json` (`MemorySaverModeSavings: 1`,
+     which locks the UI toggle). To switch to **Maximum**, change `MemorySaverModeSavings` to `2`
+     (or leave `1` for Balanced).
 
 4. **Optional — lower-latency `lzo-rle` zram compression:**
    Omarchy's `95-omarchy-low-memory.conf` enables full-RAM `zstd` zram on ≤16 GiB systems.
