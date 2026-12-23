@@ -1,0 +1,26 @@
+#!/bin/bash
+#
+# /usr/lib/systemd/system-sleep/macbook91-kbd-backlight
+#
+# MacBook9,1 (MacBook Retina 12-inch, Early 2016) on Omarchy 4.6.2+.
+#
+# applespi registers the keyboard backlight as an LED class device
+# (spi::kbd_backlight) without LED_CORE_SUSPENDRESUME, and applespi_suspend()
+# turns off only the caps-lock LED. Under s2idle the topcase stays powered and
+# the backlight remains lit throughout suspend; under deep/hibernate the level
+# is not reliably restored on wake.
+#
+# Omarchy's shipped /usr/lib/systemd/system-sleep/keyboard-backlight only zeros
+# the LED on pre-hibernate and never restores it. Remove that hook when
+# installing this one: systemd-sleep runs hooks in parallel, so leaving both
+# executable causes a race where the stock hook zeros the LED before this hook
+# can record the pre-sleep brightness.
+#
+# Save + zero on the way down, restore on the way up, reusing Omarchy's own
+# omarchy-brightness-keyboard helper. Writes a brightness value only and does
+# NOT unbind or unload applespi (which would break wake-on-built-in-keyboard).
+
+case "$1" in
+  pre)  /usr/bin/omarchy-brightness-keyboard --no-osd off ;;
+  post) /usr/bin/omarchy-brightness-keyboard --no-osd restore ;;
+esac
