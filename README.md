@@ -41,7 +41,7 @@ This repository tracks minimal, upgrade-safe fixes specifically for **`MacBook9,
 | **Keyboard backlight (sleep)** | ✅ **Fixed & verified** | [`conf/macbook91-kbd-backlight`](conf/macbook91-kbd-backlight) — verified on S3 suspend & S4 hibernate |
 | **Suspend (S3 `deep`)** | ✅ **Works out of the box** | Native S3 (`deep`) verified; no `mem_sleep_default=s2idle` needed |
 | **Hibernation (S4 `disk`)** | ✅ **Fixed & verified** | [`conf/omarchy-brcmfmac.conf`](conf/omarchy-brcmfmac.conf) — full S4 cycle verified |
-| **Internal speakers (CS4208)** | ⏳ Planned | Digital speaker pin `0x1d`, SSID `106b:6500`, needs CS4208 driver + `power_save=0` |
+| **Internal speakers (CS4208)** | ✅ **Fixed & verified** | `leifliddy/macbook12-audio-driver` DKMS + WirePlumber softvol — verified across S3 & S4 |
 | **Bluetooth** | ⏳ Planned | Missing `brcm/BCM.hcd` firmware patch (`failed to write update baudrate (-16)`) |
 
 ---
@@ -165,13 +165,72 @@ sudo systemctl daemon-reload
 
 ---
 
-## Open / Planned Fixes
+## 3. Internal Speakers (Cirrus Logic CS4208)
 
-### 3. Internal Speakers (CS4208 `106b:6500`)
-- Mainline `snd_hda_codec_cs420x` has no quirk for `106b:6500`, so pin `0x1d` (digital speakers)
-  is dropped (`speaker_outs=0`) and audio routes only to the headphone jack (`0x10`).
-- Needs a kernel-7.3-compatible CS4208 driver supporting `106b:6500` +
-  `options snd_hda_intel power_save=0`, verified across suspend/hibernate.
+### Symptoms & Root Cause
+
+- Headphones work out of the box, but the **internal speakers are completely silent**.
+- The speakers are driven over a 4-channel digital link (converter `0x0a` → pin `0x1d`) through
+  Cirrus Logic CS4208 (`0x10134208`, Subsystem ID **`106b:6500`**). Mainline
+  `snd_hda_codec_cs420x` has no quirk for `106b:6500`, so the HDA parser drops pin `0x1d`
+  (`speaker_outs=0`) and routes audio only to the headphone jack (`0x10`).
+
+### The Fix
+
+Install [`leifliddy/macbook12-audio-driver`](https://github.com/leifliddy/macbook12-audio-driver)
+via DKMS (verified at commit `e204ce5` on kernel `7.3.10-5-omarchy`):
+
+```sh
+git clone --depth 1 https://github.com/leifliddy/macbook12-audio-driver.git /tmp/macbook12-audio-driver
+cd /tmp/macbook12-audio-driver
+sudo ./install.cirrus.driver.sh -i
+modinfo snd_hda_codec_cs420x | grep filename   # must point to .../updates/dkms/...
+sudo reboot
+```
+
+What the installer does:
+- Downloads and SHA-256-verifies the matching kernel.org source tarball (cached under
+  `/var/cache/macbook12-audio-driver`) for the HD-audio codec headers.
+- Builds and installs `snd-hda-codec-cs420x` via DKMS into
+  `/usr/lib/modules/<kernel>/updates/dkms/` (which overrides the in-tree module per
+  `/usr/lib/depmod.d/search.conf`) and automatically rebuilds on kernel updates.
+- Installs `/etc/wireplumber/wireplumber.conf.d/51-macbook-cs4208-softvol.conf` for WirePlumber
+  0.5+, enabling software volume (`api.alsa.soft-mixer = true`) and the 4-channel speaker map
+  (`[ FL RR RL FR ]`) on `alsa_card.pci-0000_00_1f.3`.
+- A **cold reboot** is required after installation so `cs_4208_save_boot_state()` captures the
+  clean EFI codec state (used by `cs_4208_resume()` to restore speakers after S3 and S4).
+- No `options snd_hda_intel power_save=0` override was needed on `MacBook9,1` (`power_save=10`
+  works cleanly with this driver).
+
+### Verify
+
+```sh
+modinfo snd_hda_codec_cs420x | grep filename   # .../updates/dkms/snd-hda-codec-cs420x.ko.zst
+dkms status | grep macbook12-audio-driver      # installed
+grep -A 8 '^Node 0x1d ' /proc/asound/card0/codec#0   # Pin-ctls: 0x40: OUT
+```
+
+Then confirm interactively:
+- Play music or a video (not a static sine tone) — internal speakers play and volume keys work.
+- Plug/unplug headphones — audio switches automatically between speakers and headphones.
+- `systemctl suspend` and wake — internal speakers still work.
+- `systemctl hibernate` and wake — internal speakers still work.
+
+> If internal speakers stay silent even with `Pin-ctls: 0x40: OUT`, check that Apple's EFI
+> startup chime is not muted in NVRAM (`SystemAudioVolume`), as Apple firmware on some units
+> leaves the speaker amps powered down when muted.
+
+### Rollback
+
+```sh
+cd /tmp/macbook12-audio-driver   # or re-clone leifliddy/macbook12-audio-driver
+sudo ./install.cirrus.driver.sh -u
+sudo reboot
+```
+
+---
+
+## Open / Planned Fixes
 
 ### 4. Bluetooth (`brcm/BCM.hcd`)
 - Boot logs report `Bluetooth: hci0: BCM: failed to write update baudrate (-16)` and missing
@@ -200,6 +259,8 @@ sudo systemctl daemon-reload
 
 - Repo structure and `applespi` backlight root-cause analysis inspired by
   [`MacBook-Retina-12-fixes-for-Omarchy-`](../MacBook-Retina-12-fixes-for-Omarchy-) (`MacBook8,1`).
+- CS4208 speaker driver by **leifliddy** ([`leifliddy/macbook12-audio-driver`](https://github.com/leifliddy/macbook12-audio-driver))
+  and **davidjo** ([`davidjo/snd_hda_macbookpro`](https://github.com/davidjo/snd_hda_macbookpro)).
 
 ## Licence
 
