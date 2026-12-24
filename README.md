@@ -41,7 +41,7 @@ This repository tracks minimal, upgrade-safe fixes specifically for **`MacBook9,
 | Suspend (S3 `deep`) | 📦 Works out of the box | Native S3 (`deep`) verified; no `mem_sleep_default=s2idle` needed |
 | Bluetooth (`BCM2E7C`) | 📦 Works out of the box | Apple EFI pre-loads `BCM4350C0` build 1532; scanning, pairing & A2DP audio verified (even after S3/S4) |
 | **Keyboard backlight (sleep)** | ✅ **Fixed & verified** | [`conf/macbook91-kbd-backlight`](conf/macbook91-kbd-backlight) — verified on S3 suspend & S4 hibernate |
-| **Hibernation (S4 `disk`)** | ✅ **Fixed & verified** | [`conf/omarchy-brcmfmac.conf`](conf/omarchy-brcmfmac.conf) — full S4 cycle verified |
+| **Hibernation (S4 `disk`)** | ✅ **Fixed & verified** | [`conf/omarchy-brcmfmac.conf`](conf/omarchy-brcmfmac.conf) + [`conf/10-macbook91-hibernate-shutdown.conf`](conf/10-macbook91-hibernate-shutdown.conf) (`HibernateMode=shutdown`) — verified across full power-off & resume |
 | **Internal speakers (CS4208)** | ✅ **Fixed & verified** | `leifliddy/macbook12-audio-driver` DKMS + [`macbook91-jack-switch`](tools/audio/macbook91-jack-switch) (Speakers ↔ Headphones ↔ Bluetooth) + [`52-macbook91-audio-names.conf`](conf/52-macbook91-audio-names.conf) — verified across S3 & S4 |
 | **Performance tuning** | ⚡ **Documented & applied** | AC `performance` / battery `balanced`, Hyprland blur/animations off, Chrome GPU rasterization + H.264, optional `lzo-rle` zram |
 
@@ -100,7 +100,7 @@ sudo install -m 0755 /usr/share/omarchy/default/systemd/system-sleep/keyboard-ba
 
 ---
 
-## 2. Hibernation (Broadcom Wi-Fi Guard)
+## 2. Hibernation (Broadcom Wi-Fi Guard + `HibernateMode=shutdown`)
 
 ### Status & Root Cause
 
@@ -109,28 +109,40 @@ sudo install -m 0755 /usr/share/omarchy/default/systemd/system-sleep/keyboard-ba
 - Omarchy 4.6.2 already configures the hibernation plumbing: `/swap/swapfile` (`noauto,pri=0` via
   `omarchy-hibernate-swap.service`), `resume=` / `resume_offset=` in Limine, `HOOKS+=(resume)` in
   initramfs, and the `facetimehd` unload/reload drop-in (`omarchy-facetimehd.conf`).
-- **What was missing on `MacBook9,1`:** Omarchy ships `/usr/bin/omarchy-system-sleep-brcmfmac`
-  and `omarchy-brcmfmac-hibernate.conf` to unload `brcmfmac` + `brcmfmac_wcc` before hibernation
-  (restoring a hibernate image with `brcmfmac` loaded can hang after LUKS unlock), but upstream
-  `fix-brcmfmac-hibernate.sh` currently gates installation to `MacBookPro12,1`.
+- **Two things were missing on `MacBook9,1`:**
+  1. **Broadcom Wi-Fi unload/reload guard:** Omarchy ships `/usr/bin/omarchy-system-sleep-brcmfmac`
+     and `omarchy-brcmfmac-hibernate.conf` to unload `brcmfmac` + `brcmfmac_wcc` before hibernation
+     (restoring a hibernate image with `brcmfmac` loaded can hang after LUKS unlock), but upstream
+     `fix-brcmfmac-hibernate.sh` currently gates installation to `MacBookPro12,1`.
+  2. **Spurious immediate self-wake in ACPI S4 (`platform` mode):** Systemd defaults to
+     `HibernateMode=platform` (ACPI S4), where `/proc/acpi/wakeup` keeps `ARPT` (`0000:02:00.0`)
+     and `LID0` armed as S4 wake sources. After a long session, unloading `brcmfmac` or closing the
+     lid during the image save can immediately wake the MacBook right back out of S4 (looking like
+     an immediate reboot into resume). Switching to `HibernateMode=shutdown` puts the machine into
+     full ACPI S5 power-off after writing the hibernation image, eliminating spurious self-wakes
+     while keeping full session resume on next power-on.
 
 ### The Fix
 
 Install [`conf/omarchy-brcmfmac.conf`](conf/omarchy-brcmfmac.conf) into the three hibernating
-systemd units and reload systemd:
+systemd units and [`conf/10-macbook91-hibernate-shutdown.conf`](conf/10-macbook91-hibernate-shutdown.conf)
+into `/etc/systemd/sleep.conf.d/`, then reload systemd:
 
 ```sh
 for unit in systemd-hibernate systemd-hybrid-sleep systemd-suspend-then-hibernate; do
   sudo install -Dm644 conf/omarchy-brcmfmac.conf \
     "/etc/systemd/system/$unit.service.d/omarchy-brcmfmac.conf"
 done
+sudo install -Dm644 conf/10-macbook91-hibernate-shutdown.conf \
+  /etc/systemd/sleep.conf.d/10-macbook91-hibernate-shutdown.conf
 sudo systemctl daemon-reload
 ```
 
 - Keeps Omarchy's exact `omarchy-brcmfmac.conf` filename so if a future Omarchy update extends
   `fix-brcmfmac-hibernate.sh` to `MacBook9,1`, it overwrites this file instead of running
   `omarchy-system-sleep-brcmfmac pre` twice (which would clear its state file and skip reload).
-- No `ARPT` wakeup override was required on `MacBook9,1` (S4 stays powered off cleanly).
+- `HibernateMode=shutdown` writes the exact same hibernation image to `/swap/swapfile` and then
+  powers the MacBook completely off (S5), preventing `ARPT`/`LID0` self-wakes and standby drain.
 
 ### Verify
 
@@ -139,17 +151,18 @@ sudo systemctl daemon-reload
 sudo btrfs inspect-internal map-swapfile -r /swap/swapfile
 grep resume_offset /etc/limine-entry-tool.d/resume.conf
 
-# Confirm drop-ins are in place
+# Confirm drop-ins and HibernateMode=shutdown are in place
 ls -l /etc/systemd/system/systemd-{hibernate,hybrid-sleep,suspend-then-hibernate}.service.d/omarchy-brcmfmac.conf
+systemd-analyze cat-config systemd/sleep.conf | grep -vE '^\s*(#|$)'
 
 # Test Wi-Fi unload/reload before hibernating
 sudo /usr/bin/omarchy-system-sleep-brcmfmac pre && sudo /usr/bin/omarchy-system-sleep-brcmfmac post
 
-# Full S4 test (save open work first)
+# Full hibernate test (save open work first)
 systemctl hibernate
 ```
 
-After waking from S4 and unlocking LUKS, confirm a clean resume in the journal:
+After waking and unlocking LUKS, confirm a clean resume in the journal:
 
 ```sh
 journalctl -b -u systemd-hibernate -u omarchy-hibernate-swap --no-pager
@@ -161,6 +174,7 @@ journalctl -b -u systemd-hibernate -u omarchy-hibernate-swap --no-pager
 for unit in systemd-hibernate systemd-hybrid-sleep systemd-suspend-then-hibernate; do
   sudo rm -f "/etc/systemd/system/$unit.service.d/omarchy-brcmfmac.conf"
 done
+sudo rm -f /etc/systemd/sleep.conf.d/10-macbook91-hibernate-shutdown.conf
 sudo systemctl daemon-reload
 ```
 
